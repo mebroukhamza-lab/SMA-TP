@@ -1,0 +1,228 @@
+% Compilation : pdflatex Rapport_TP4.tex (deux passes)
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern,microtype}
+\usepackage[margin=2cm]{geometry}
+\usepackage{amsmath,icomma,graphicx,booktabs,tabularx,xcolor,float,tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage[hidelinks]{hyperref}
+\frenchsetup{SmallCapsFigTabCaptions=false}
+\addto\captionsfrench{\def\tablename{Tableau}}
+\newcommand{\m}[1]{\texttt{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+\begin{titlepage}
+\centering
+{\large\textbf{ENSEM -- Casablanca}\\[2mm] Filière GLD -- S3\\[1mm] Année 2026--2027\par}
+\vfill
+{\large Systèmes multi-agents -- TP 4\par}
+\vspace{1cm}\rule{\textwidth}{0.8pt}\\[5mm]
+{\LARGE\bfseries Système multi-agents pour la sécurité\\[2mm] d'un jumeau numérique\par}
+\vspace{4mm}\rule{\textwidth}{0.8pt}
+\vfill
+{\large\textbf{Réalisé par}\\[3mm] Hamza MEBROUK\par}
+\vfill
+\end{titlepage}
+
+\section{Conception}
+\subsection{Description PEAS de trois agents}
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{@{}lYYY@{}}\toprule
+ & \textbf{Surveillance} & \textbf{Diagnostic} & \textbf{Superviseur}\\\midrule
+Performance & Signaler toute anomalie dès sa réception, sans fausse alerte & Cause exacte, délai court, confiance justifiée & Incident clos vite, au moindre coût, réservoir protégé\\\addlinespace
+Environnement & Flux de mesures, partiellement observable, bruité, éventuellement attaqué & Alertes de la Surveillance, du Jumeau et de l'Actionneur & Diagnostics, réponses de l'Actionneur et des Intervenants\\\addlinespace
+Actionneurs & \m{inform} (alerte) vers Diagnostic & \m{inform} (hypothèse, confiance) vers Superviseur & \m{request}, \m{cfp}, \m{accept-proposal}, \m{reject-proposal}\\\addlinespace
+Capteurs & Boîte de réception : mesures, numéros de séquence & Boîte de réception : alertes, incidents clos & Boîte de réception : diagnostics, offres, accords, échecs\\\bottomrule
+\end{tabularx}
+\caption{Description PEAS. Les \og capteurs\fg{} et \og actionneurs\fg{} de ces trois agents sont des messages : aucun n'accède à la station.}
+\end{table}
+
+\subsection{Réactif ou cognitif ?}
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{@{}llY@{}}\toprule
+\textbf{Agent} & \textbf{Type} & \textbf{Justification}\\\midrule
+Capteurs (A, B, débits) & réactif & Lire puis publier : aucune décision à prendre.\\
+Surveillance & réactif & Trois règles locales à seuil fixe ; la rapidité prime.\\
+Actionneur & réactif & Régulation à deux seuils et contrôle d'une liste de droits. Il doit rester simple et prévisible, car il agit sur le réel.\\
+Jumeau & cognitif & Il possède un modèle du monde (le bilan des débits) et raisonne sur une prédiction.\\
+Diagnostic & cognitif (BDI) & Plusieurs causes produisent le même symptôme : il faut corréler dans le temps et réviser ses croyances.\\
+Superviseur & cognitif (BDI) & Il choisit entre plusieurs plans, négocie et replanifie après un échec.\\
+Intervenants & cognitif simple & Ils évaluent leur compétence et leur charge avant de s'engager.\\\bottomrule
+\end{tabularx}
+\caption{Choix du type de chaque agent.}
+\end{table}
+
+\subsection{Architecture}
+\begin{figure}[H]\centering
+\begin{tikzpicture}[font=\small,>=Stealth,
+ ag/.style={draw,rounded corners,minimum height=8mm,minimum width=26mm,align=center},
+ re/.style={ag,fill=blue!10},co/.style={ag,fill=orange!18},l/.style={font=\scriptsize,fill=white,inner sep=1pt}]
+\node[ag,fill=black!8,minimum width=120mm] (st) at (0,0) {Station (pompe, réservoir, vanne)};
+\node[re] (cap) at (-4,1.8) {3 Capteurs};
+\node[re] (act) at (4.6,1.8) {Actionneur};
+\node[re] (sur) at (-5.5,4) {Surveillance};
+\node[co] (jum) at (-1.6,4) {Jumeau};
+\node[co] (dia) at (-3.5,6.2) {Diagnostic (BDI)};
+\node[co] (sup) at (2.2,6.2) {Superviseur (BDI)};
+\node[co] (int) at (6.6,4) {3 Intervenants};
+\draw[->] (st.north -| cap) -- node[l]{lecture} (cap);
+\draw[<->] (act) -- node[l]{commande} (st.north -| act);
+\draw[->] (cap) -- node[l]{inform} (sur);
+\draw[->] (cap) -- node[l]{inform} (jum);
+\draw[->] (cap) -- node[l]{inform (niveau)} (act);
+\draw[->] (sur) -- node[l]{alerte} (dia);
+\draw[->] (jum) -- node[l]{alerte} (dia);
+\draw[->] (dia) -- node[l]{inform : diagnostic} (sup);
+\draw[<->] (sup) -- node[l]{request / agree} (act);
+\draw[<->] (sup) -- node[l]{Contract Net} (int);
+\draw[->] (int) -- node[l]{request} (act);
+\end{tikzpicture}
+\caption{Architecture (bleu : réactif, orange : cognitif). Tous les liens entre agents passent par le bus. Pour alléger, trois liens ne sont pas dessinés : l'alerte \og ordre refusé\fg{} de l'Actionneur vers Diagnostic, les \m{request} du Superviseur vers Surveillance et Jumeau (ignorer ou rétablir un capteur), et ceux des Intervenants vers un capteur à réparer.}
+\end{figure}
+
+\subsection{Diagramme de séquence : attaque S2}
+Le diagramme de la figure~\ref{fig:seq} reprend le journal réel de l'exécution \m{python simulation.py S2} (graine 0).
+\begin{figure}[H]\centering
+\begin{tikzpicture}[font=\scriptsize,>=Stealth,x=2.3cm,y=0.5cm]
+\foreach \n/\t in {0/Capteur A,1/Jumeau,2/Diagnostic,3/Superviseur,4/Actionneur,5/Tech. réseau,6/Polyvalent}{
+ \node[draw,rounded corners,minimum width=19mm,minimum height=6mm] at (\n,0) {\t};
+ \draw[dashed,black!50] (\n,-0.6) -- (\n,-19);}
+\newcommand{\msg}[4]{\draw[->] (#1,-#3) -- node[above,inner sep=1pt,fill=white,fill opacity=.85,text opacity=1]{#4} (#2,-#3);}
+\newcommand{\tk}[2]{\node[left] at (-0.35,-#1) {\textbf{t=#2}};}
+\tk{1.6}{20} \msg{0}{1}{1.6}{mesure falsifiée}
+\tk{2.8}{23} \msg{1}{2}{2.8}{inform : $r_A=2{,}94$}
+\tk{4}{24} \msg{1}{2}{4}{inform : $r_A=4{,}83$}
+\msg{2}{3}{5.1}{falsification (0,72)}
+\msg{3}{4}{6.2}{request : ignorer A}
+\msg{4}{3}{7.2}{agree}
+\msg{3}{5}{8.3}{cfp}
+\msg{3}{6}{9.3}{cfp}
+\msg{5}{3}{10.3}{propose (60 ; 4 ticks)}
+\msg{6}{3}{11.3}{propose (120 ; 7 ticks)}
+\msg{3}{5}{12.3}{accept-proposal}
+\msg{3}{6}{13.3}{reject-proposal}
+\tk{14.5}{28} \msg{5}{0}{14.5}{request : renouveler le canal}
+\msg{0}{5}{15.5}{agree}
+\msg{5}{3}{16.5}{inform : terminé}
+\msg{3}{4}{17.4}{request : rétablir A}
+\msg{3}{2}{18.3}{inform : incident clos}
+\end{tikzpicture}
+\caption{Fausse donnée détectée puis traitée. Les ordres \og ignorer\fg{} et \og rétablir\fg{} partent aussi vers la Surveillance et le Jumeau. Le technicien hydraulique, non représenté, répond \m{refuse} (hors compétence).}\label{fig:seq}
+\end{figure}
+
+\section{Réalisation}
+Le programme est écrit en Python, sans bibliothèque multi-agents. Il comprend \m{environnement.py} (station, bus, attaquant), \m{agents.py}, \m{simulation.py} (scénarios et mesures), \m{evaluation.py} et \m{test\_tp4.py}.
+
+\paragraph{Temps et asynchronisme.} Un message posté n'est lisible qu'au tour de distribution suivant. Un tick comporte plusieurs tours, jusqu'à épuisement des messages : une réaction en chaîne peut donc aboutir dans le même tick, alors que les réparations prennent plusieurs ticks.
+
+\paragraph{Station.} L'énoncé ne fixe pas les paramètres physiques. Nous avons choisi $q_{in}=3$ pompe en marche, $q_{out}=1{,}5\pm0{,}3$, un bruit de mesure gaussien d'écart type $0{,}3$ sur les niveaux et $0{,}1$ sur les débits.
+
+\subsection{Agents réactifs}
+Chaque capteur numérote ses messages. La Surveillance applique ses trois règles : niveau hors de $[20\,;80]$, silence de 3 ticks, séquence ancienne ou répétée. Le Jumeau et l'Actionneur écartent aussi les séquences périmées, pour qu'un rejeu ne trompe personne.
+
+L'Actionneur démarre la pompe sous 40\,\% et l'arrête au-dessus de 70\,\%. Il régule sur A, et sur B si A est ignoré. Ses droits sont définis \emph{par émetteur et par action} : un technicien peut isoler une fuite, mais pas arrêter la pompe. Tout autre ordre reçoit \m{refuse} et déclenche une alerte.
+
+\subsection{Agent Jumeau}
+À chaque tick, il calcule pour A et B
+\[ r=\big[n(t)-n(t-5)\big]-\sum_{k=t-4}^{t}\big(q_{in}(k)-q_{out}(k)\big), \]
+puis transmet $r_A$, $r_B$ et l'écart $A-B$ si l'un des résidus dépasse le seuil. En l'absence d'incident, l'écart type de $r$ vaut $\sqrt{2\cdot0{,}3^2+10\cdot0{,}1^2}\approx0{,}53$. Le seuil de 2,5 correspond donc à environ $4{,}7$ écarts types.
+
+\subsection{Agents BDI}
+\paragraph{Diagnostic.} \emph{Croyances} : alertes des 10 derniers ticks (les plus anciennes sont oubliées) et fiabilité de chaque capteur, multipliée par 0,75 à chaque mise en cause et qui remonte de 0,02 par tick. \emph{Désirs} : protéger le réservoir, puis identifier la cause. \emph{Intentions} : les diagnostics à communiquer.
+\begin{table}[H]\centering\small
+\begin{tabularx}{\textwidth}{@{}Yll@{}}\toprule
+\textbf{Condition} & \textbf{Hypothèse} & \textbf{Confiance initiale}\\\midrule
+A et B concordent, résidus négatifs & fuite & 0,50\\
+A et B divergent, un seul résidu anormal & falsification de ce capteur & 0,45\\
+A et B divergent, valeur identique 3 fois de suite & capteur défaillant & 0,45\\
+A et B divergent, deux résidus négatifs & fuite et falsification (cible inconnue) & 0,50 / 0,45\\
+Séquence ancienne ou répétée & rejeu & 0,80\\
+Capteur muet & déni de service & 0,55\\
+Ordre refusé & commande pirate & 0,90\\\bottomrule
+\end{tabularx}
+\caption{Règles de diagnostic. \og Divergent\fg{} signifie $|A-B|\ge2$.}
+\end{table}
+La confiance augmente de 0,1 par alerte concordante, et avec la perte de fiabilité du capteur. Le diagnostic est émis à partir de 0,6. Une alerte isolée du Jumeau ne suffit donc pas : il en faut deux.
+
+\paragraph{Superviseur.} \emph{Croyances} : l'état de chaque incident. \emph{Désirs} : traiter, attribuer, clore. \emph{Intentions} : les messages du plan retenu.
+\begin{table}[H]\centering\small
+\begin{tabular}{@{}ll@{}}\toprule
+\textbf{Diagnostic} & \textbf{Plan}\\\midrule
+fuite, rejeu & lancer une intervention\\
+falsification, déni de service, capteur défaillant & ignorer le capteur, puis intervention\\
+falsification, cible inconnue & réguler sur le plus bas des deux niveaux\\
+commande pirate & bloquer la source\\
+niveau trop haut / trop bas & arrêter la pompe / fermer la vanne\\\bottomrule
+\end{tabular}
+\caption{Choix du plan.}
+\end{table}
+
+\subsection{Contract Net}
+Le Superviseur consulte un technicien réseau, un technicien hydraulique et un technicien polyvalent, plus cher et plus lent. Nous avons ajouté ce dernier pour qu'une réattribution soit possible. La meilleure offre minimise $\text{coût}+10\times\text{délai}$. Après 2 ticks, les offres manquantes ne sont plus attendues. Si l'agent retenu répond \m{failure}, ou reste muet 2 ticks après le délai annoncé, il est exclu et un nouvel appel est lancé. Seul l'Actionneur touche à la station : le technicien lui envoie un \m{request} pour isoler la fuite.
+
+\section{Choix du seuil du Jumeau}
+\begin{table}[H]\centering\small
+\begin{tabular}{@{}rrrrrr@{}}\toprule
+ & \multicolumn{2}{c}{\textbf{S0 (normal)}} & \textbf{S1} & \multicolumn{2}{c}{\textbf{S2}}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-4}\cmidrule(l){5-6}
+Seuil & fausses alertes & exécutions touchées & délai & délai & diag. exact\\\midrule
+1,0 & 7,79 & 100\,\% & 0,00 & 0,63 & 79,5\,\%\\
+1,5 & 0,71 & 48\,\% & 0,06 & 1,25 & 99,5\,\%\\
+2,0 & 0,03 & 3\,\% & 0,35 & 1,98 & 100,0\,\%\\
+2,5 & 0,00 & 0\,\% & 0,75 & 2,65 & 100,0\,\%\\
+3,0 & 0,00 & 0\,\% & 0,94 & 3,24 & 100,0\,\%\\
+3,5 & 0,00 & 0\,\% & 1,04 & 3,91 & 100,0\,\%\\
+5,0 & 0,00 & 0\,\% & 1,94 & 24,72 & 35,5\,\%\\
+\bottomrule\end{tabular}
+\caption{Effet du seuil. Moyennes sur 200 graines, 80 ticks par exécution, délais en ticks.}
+\end{table}
+\begin{figure}[H]\centering\includegraphics[width=.85\textwidth]{figures/seuils.pdf}\caption{Compromis entre fausses alertes et délai de détection.}\end{figure}
+
+Un seuil bas détecte plus vite mais confond le bruit et l'incident : à 1,0, toutes les exécutions normales contiennent au moins une fausse alerte. Un seuil haut retarde la détection. Il a surtout une limite franche : le biais de S2 croît de 0,8 par tick, donc son résidu plafonne à $5\times0{,}8=4$. Au seuil de 5, le seuil n'est plus franchi que grâce au bruit, et le diagnostic n'est exact que dans 35,5\,\% des cas. La valeur de 2,5 est la plus petite des valeurs testées sans aucune fausse alerte ; nous la gardons.
+
+\section{Attaques et évaluation}
+\begin{table}[H]\centering\small
+\begin{tabular}{@{}lrrrrrrr@{}}\toprule
+\textbf{Scénario} & \textbf{Détection} & \textbf{Diagnostic} & \textbf{Clôture} & \textbf{Exact} & \textbf{Fausses} & \textbf{Messages} & \textbf{Calcul}\\
+ & (ticks) & (ticks) & (ticks) & (\%) & alertes & (hors mesures) & (ms)\\\midrule
+S0 normal & -- & -- & -- & 100 & 0 & 720 (0) & 9,4\\
+S1 fuite & 0,75 & 1,75 & 6,75 & 100 & 0 & 741 (21) & 11,1\\
+S2 fausse donnée & 2,65 & 3,73 & 7,73 & 100 & 0 & 747 (27) & 11,3\\
+S3 rejeu & 0,00 & 0,00 & 3,00 & 100 & 0 & 749 (17) & 10,6\\
+S4 déni de service & 2,00 & 2,00 & 6,00 & 100 & 0 & 725 (26) & 10,9\\
+S5 commande pirate & 0,00 & 0,00 & 0,00 & 100 & 0 & 787 (67) & 10,2\\
+S6 combiné & 0,82 & 12,90 & 16,90 & 100 & 0 & 771 (51) & 12,6\\
+\midrule
+S7 capteur figé & 1,17 & 2,19 & 6,18 & 100 & 0 & 748 (28) & 11,3\\
+E1 échec & 0,75 & 1,75 & 13,76 & 100 & 0 & 754 (34) & 11,4\\
+E2 silence & 0,75 & 1,75 & 15,76 & 100 & 0 & 755 (35) & 12,2\\
+\bottomrule\end{tabular}
+\caption{Résultats au seuil 2,5. Moyennes sur 200 graines ; les délais sont comptés depuis le tick 20. \og Diagnostic\fg{} est l'instant où toutes les causes sont identifiées, \og Clôture\fg{} celui où le dernier incident est clos. La \og durée passée\fg{} est donnée de deux façons : en ticks (clôture) et en temps de calcul.}
+\end{table}
+S7, E1 et E2 sont des ajouts : une vraie panne de capteur, puis la fuite avec un premier technicien qui échoue (E1) ou ne répond plus (E2).
+
+\begin{figure}[H]\centering\includegraphics[width=\textwidth]{figures/scenarios.pdf}\caption{Niveaux et résidus (graine 0). Zone grise : $|r|\le2{,}5$. Pointillés orange : diagnostic ; verts : clôture. Les résidus tracés sont recalculés à partir des mesures ; le Jumeau, lui, vide sa fenêtre à la clôture.}\end{figure}
+
+\paragraph{Commentaires.}
+\begin{itemize}
+\item \textbf{S1, S2.} Le comportement est celui attendu : intervention hydraulique pour la fuite ; capteur A ignoré et régulation sur B pour la fausse donnée. Le délai entre détection et diagnostic vient de la seconde alerte exigée.
+\item \textbf{S3, S4, S5.} Les règles réactives suffisent à détecter. Le délai de 2 ticks de S4 découle de la règle des 3 ticks de silence. En S5, l'intrus reçoit un seul \m{refuse}, puis sa source est bloquée ; les messages restants sont ses tentatives, ignorées.
+\item \textbf{S6.} La fuite est reconnue vite, mais désigner A prend environ 13 ticks. C'est une vraie ambiguïté : une fuite de 2 avec A biaisé de $+0{,}8$ donne les mêmes mesures qu'une fuite de 1,2 avec B biaisé de $-0{,}8$. Le Diagnostic annonce donc une falsification de cible inconnue, le Superviseur passe en régulation prudente, et le coupable n'est désigné qu'après réparation de la fuite, quand seul $r_A$ reste anormal.
+\item \textbf{E1, E2.} La réattribution au technicien polyvalent aboutit, au prix de 7 à 9 ticks supplémentaires.
+\end{itemize}
+
+\section{Limites}
+\begin{itemize}
+\item Les résultats de 100\,\% valent pour notre simulateur : les règles ont été écrites en connaissant les scénarios, et le bruit est gaussien et modéré.
+\item L'Actionneur se fie au champ \m{sender}. Un intrus qui usurperait le nom du Superviseur serait obéi. Il faudrait signer les messages (HMAC, par exemple).
+\item Un capteur muet peut aussi être en panne. Sans autre indice, nous retenons le déni de service, avec une confiance plus faible.
+\item De même, une dérive lente due à l'usure d'un capteur serait prise pour une falsification.
+\item Falsifier A, B et les débits de façon cohérente resterait invisible pour le Jumeau.
+\end{itemize}
+
+\section*{Conclusion}
+Aucun agent ne résout le problème seul. Les agents réactifs détectent vite, le Jumeau apporte la redondance physique, et les agents BDI séparent des causes aux symptômes proches. Le scénario combiné montre l'intérêt de cette organisation : agir sur une première cause fournit l'information qui manquait pour identifier la seconde.
+\end{document}
