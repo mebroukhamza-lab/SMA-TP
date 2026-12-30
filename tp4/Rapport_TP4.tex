@@ -114,7 +114,7 @@ Le diagramme de la figure~\ref{fig:seq} reprend le journal réel de l'exécution
 \end{figure}
 
 \section{Réalisation}
-Le programme est écrit en Python, sans bibliothèque multi-agents. Il comprend \m{environnement.py} (station, bus, attaquant), \m{agents.py}, \m{simulation.py} (scénarios et mesures), \m{evaluation.py} et \m{test\_tp4.py}.
+Le programme est écrit en Python, sans bibliothèque multi-agents. La station, le bus et l'attaquant sont dans \m{environnement.py}, les agents dans \m{agents.py}, les scénarios et les mesures dans \m{simulation.py}. S'y ajoutent \m{evaluation.py}, les tests (\m{test\_tp4.py}) et une interface graphique (\m{ihm.py}), qui déroule un scénario en observant les agents sans agir sur eux.
 
 \paragraph{Temps et asynchronisme.} Un message posté n'est lisible qu'au tour de distribution suivant. Un tick comporte plusieurs tours, jusqu'à épuisement des messages : une réaction en chaîne peut donc aboutir dans le même tick, alors que les réparations prennent plusieurs ticks.
 

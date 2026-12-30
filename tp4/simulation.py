@@ -26,7 +26,7 @@ MODES = {"S2": "biais", "S3": "rejeu", "S4": "deni", "S6": "biais"}
 
 class Simulation:
     def __init__(self, scenario="S0", graine=0, seuil=2.5, duree=DUREE):
-        self.scenario, self.duree = scenario, duree
+        self.scenario, self.duree, self.tick = scenario, duree, 0
         self.station = Station(graine)
         self.attaque = Attaque(MODES[scenario], DEBUT) if scenario in MODES else None
         self.bus = bus = Bus(self.attaque)
@@ -54,28 +54,33 @@ class Simulation:
                 a.tour()
         raise RuntimeError("échanges sans fin au tick %d" % self.tick)
 
+    def pas(self):
+        """Avance la simulation d'un tick."""
+        self.tick += 1
+        if self.tick == DEBUT:
+            if self.scenario in ("S1", "S6", "E1", "E2"):
+                self.station.leak = 2.0
+            if self.scenario == "S7":
+                self.station.capteur_fige = A
+        self.station.evoluer()
+        for a in self.agents:
+            a.tick = self.tick
+            a.debut_tick()
+        for a in self.agents:       # relances et échéances, même sans message
+            a.tour()
+        self._echanges()
+        for a in self.agents:
+            a.fin_mesures()
+        self._echanges()
+        actif = self.station.leak > 0 or self.station.capteur_fige is not None or \
+            (self.attaque is not None and self.attaque.actif) or \
+            (self.scenario == "S5" and self.tick >= DEBUT)
+        self.histo.append((self.tick, self.station.level, actif))
+
     def executer(self):
         t0 = time.perf_counter()
-        for self.tick in range(1, self.duree + 1):
-            if self.tick == DEBUT:
-                if self.scenario in ("S1", "S6", "E1", "E2"):
-                    self.station.leak = 2.0
-                if self.scenario == "S7":
-                    self.station.capteur_fige = A
-            self.station.evoluer()
-            for a in self.agents:
-                a.tick = self.tick
-                a.debut_tick()
-            for a in self.agents:       # relances et échéances, même sans message
-                a.tour()
-            self._echanges()
-            for a in self.agents:
-                a.fin_mesures()
-            self._echanges()
-            actif = self.station.leak > 0 or self.station.capteur_fige is not None or \
-                (self.attaque is not None and self.attaque.actif) or \
-                (self.scenario == "S5" and self.tick >= DEBUT)
-            self.histo.append((self.tick, self.station.level, actif))
+        while self.tick < self.duree:
+            self.pas()
         self.duree_ms = 1000 * (time.perf_counter() - t0)
         return self
 
@@ -107,11 +112,15 @@ class Simulation:
             niveau_max=max(n for _, n, _ in self.histo), causes=causes)
 
 
+def ligne(m):
+    return "t=%2d %-16s %-16s -> %-16s [%s] %s" % (
+        m.tick, m.performative, m.sender, m.receiver, m.conversation_id, m.content)
+
+
 def afficher(sim):
     for m in sim.bus.journal:
         if m.content.get("type") != "mesure":
-            print("t=%2d %-16s %-16s -> %-16s [%s] %s" % (
-                m.tick, m.performative, m.sender, m.receiver, m.conversation_id, m.content))
+            print(ligne(m))
 
 
 if __name__ == "__main__":
